@@ -1,14 +1,12 @@
 #![cfg_attr(not(any(test, feature = "export-abi")), no_main)]
 extern crate alloc;
 
-use alloc::{string::String, vec::Vec};
+use alloc::string::String;
 
 use openzeppelin_stylus::{
     token::erc721::{
         self,
-        extensions::{
-            Erc721Metadata, Erc721UriStorage, IErc721Burnable, IErc721Metadata, IErc721UriStorage,
-        },
+        extensions::{Erc721Metadata, IErc721Metadata},
         Erc721, IErc721,
     },
     utils::introspection::erc165::IErc165,
@@ -25,12 +23,11 @@ use stylus_sdk::{
 struct Erc721MetadataExample {
     erc721: Erc721,
     metadata: Erc721Metadata,
-    uri_storage: Erc721UriStorage,
     token_id_counter: StorageU256,
 }
 
 #[public]
-#[implements(IErc721<Error = erc721::Error>, IErc721Burnable<Error = erc721::Error>, IErc721Metadata<Error = erc721::Error>, IErc165)]
+#[implements(IErc721<Error = erc721::Error>, IErc721Metadata<Error = erc721::Error>, IErc165)]
 impl Erc721MetadataExample {
     #[constructor]
     fn constructor(&mut self, name: String, symbol: String, base_uri: String) {
@@ -44,31 +41,14 @@ impl Erc721MetadataExample {
             .set(self.token_id_counter.get() + U256::from(1));
         let token_id = self.token_id_counter.get();
 
-        match self.erc721._mint(to, token_id) {
-            Ok(()) => {
-                let r = token_id % U256::from(3);
-                let uri = if r == U256::from(0) {
-                    "QmVHi3c4qkZcH3cJynzDXRm5n7dzc9R9TUtUcfnWQvhdcw"
-                } else if r == U256::from(1) {
-                    "QmfVMAmNM1kDEBYrC2TPzQDoCRFH6F5tE1e9Mr4FkkR5Xr"
-                } else {
-                    "QmcvcUaKf6JyCXhLD1by6hJXNruPQGs3kkLg2W1xr7nF1j"
-                };
-                self.uri_storage._set_token_uri(token_id, String::from(uri));
-                Ok(())
-            }
-            Err(e) => Err(e),
-        }
+        self.erc721._mint(to, token_id)
     }
 
     fn total_supply(&self) -> U256 {
         self.token_id_counter.get()
     }
 
-    #[selector(name = "setTokenURI")]
-    fn set_token_uri(&mut self, token_id: U256, token_uri: String) {
-        self.uri_storage._set_token_uri(token_id, token_uri);
-    }
+    // No on-chain storage for token URI; computed on the fly in token_uri()
 }
 
 #[public]
@@ -130,15 +110,6 @@ impl IErc721 for Erc721MetadataExample {
 }
 
 #[public]
-impl IErc721Burnable for Erc721MetadataExample {
-    type Error = erc721::Error;
-
-    fn burn(&mut self, token_id: U256) -> Result<(), Self::Error> {
-        self.erc721._burn(token_id)
-    }
-}
-
-#[public]
 impl IErc721Metadata for Erc721MetadataExample {
     type Error = erc721::Error;
 
@@ -152,12 +123,18 @@ impl IErc721Metadata for Erc721MetadataExample {
 
     #[selector(name = "tokenURI")]
     fn token_uri(&self, token_id: U256) -> Result<String, Self::Error> {
-        self.uri_storage
-            .token_uri(token_id, &self.erc721, &self.metadata)
+        // Compute URI based on token_id % 3 without storing per-token strings
+        let r = token_id % U256::from(3);
+        let cid = if r == U256::from(0) {
+            "QmVHi3c4qkZcH3cJynzDXRm5n7dzc9R9TUtUcfnWQvhdcw"
+        } else if r == U256::from(1) {
+            "QmfVMAmNM1kDEBYrC2TPzQDoCRFH6F5tE1e9Mr4FkkR5Xr"
+        } else {
+            "QmcvcUaKf6JyCXhLD1by6hJXNruPQGs3kkLg2W1xr7nF1j"
+        };
+        Ok(self.metadata.base_uri() + cid)
     }
 }
-
-impl IErc721UriStorage for Erc721MetadataExample {}
 
 #[public]
 impl IErc165 for Erc721MetadataExample {
